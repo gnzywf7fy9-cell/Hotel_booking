@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:light}body{margin:0}[hidden]{display:none!important}</style>
+<title>نظام دعم القرار لاعتماد طلبات حجز الفنادق</title>
+<meta name="claude:search" content="Interactive decision support tool for hotel booking requests. Pick room availability, demand season, customer class and payment status to get an instant accept, waitlist or reject decision, with a Why button that shows the exact rule applied, a decision tree and a decision table. Arabic and English, right-to-left. Also called a rule-based booking approval simulator or explainable AI (XAI) demo.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout concept: a reservation desk. Inputs and the verdict sit side by side, the logic model (tree and table) runs full width underneath. */
+:root{
+  --bg:#f2f6f7; --surface:#ffffff; --surface-2:#e8f0f2; --line:#d0dce1;
+  --fg:#142a3d; --muted:#55707f;
+  --accent:#0b7a7b; --accent-soft:#d7efee; --on-accent:#ffffff;
+  --accept:#17714a; --accept-bg:#e0f3e9;
+  --wait:#955800; --wait-bg:#fbeed6;
+  --reject:#b0222b; --reject-bg:#fbe2e3;
+  --focus:#0b7a7b; --tree-label:#1f4f86;
+  --font:"IBM Plex Sans Arabic","Segoe UI",Tahoma,system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0d1920; --surface:#142530; --surface-2:#1a303d; --line:#2b4452;
+    --fg:#e5eef2; --muted:#98adb9;
+    --accent:#46c6c3; --accent-soft:#143c40; --on-accent:#06242a;
+    --accept:#5fd392; --accept-bg:#133626;
+    --wait:#f1b657; --wait-bg:#3a2d12;
+    --reject:#ff9094; --reject-bg:#3d1b1e;
+    --focus:#46c6c3; --tree-label:#8fbcf0;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0d1920; --surface:#142530; --surface-2:#1a303d; --line:#2b4452;
+  --fg:#e5eef2; --muted:#98adb9;
+  --accent:#46c6c3; --accent-soft:#143c40; --on-accent:#06242a;
+  --accept:#5fd392; --accept-bg:#133626;
+  --wait:#f1b657; --wait-bg:#3a2d12;
+  --reject:#ff9094; --reject-bg:#3d1b1e;
+  --focus:#46c6c3; --tree-label:#8fbcf0;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--fg); font-family:var(--font); font-size:15px; line-height:1.6;
+  padding-block:24px 48px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.wrap{max-width:1160px;margin:0 auto}
+
+/* header */
+.top{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:flex-start;margin-bottom:22px}
+.head-text{flex:1 1 420px;min-width:0}
+.eyebrow{margin:0;font-size:.82rem;font-weight:600;color:var(--accent)}
+[lang="en"] .eyebrow{letter-spacing:.06em;text-transform:uppercase;font-size:.74rem}
+h1{margin:4px 0 8px;font-size:clamp(1.3rem,2.2vw + .7rem,1.95rem);line-height:1.3;font-weight:700;text-wrap:balance}
+.lede{margin:0;color:var(--muted);max-width:64ch}
+.lang{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 16px;cursor:pointer;font-weight:600}
+.lang:hover{border-color:var(--accent);color:var(--accent)}
+
+/* layout */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:880px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}
+.card h2{margin:0 0 14px;font-size:1.05rem;font-weight:700}
+.model{margin-top:20px}
+
+/* examples */
+.examples{margin-bottom:16px}
+.ex-label{display:block;font-size:.82rem;color:var(--muted);margin-bottom:6px;font-weight:500}
+.ex-list{display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:560px){.ex-list{grid-template-columns:minmax(0,1fr)}}
+.ex{display:flex;flex-direction:column;gap:2px;text-align:start;background:var(--surface-2);border:1px solid transparent;border-radius:10px;padding:8px 10px;cursor:pointer;min-width:0}
+.ex:hover{border-color:var(--accent)}
+.ex[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.ex b{font-size:.86rem}
+.ex span{font-size:.76rem;color:var(--muted);line-height:1.4}
+
+/* inputs */
+.field{border:0;padding:0;margin:0 0 16px;min-width:0}
+.field legend{padding:0;margin-bottom:6px;font-weight:600;font-size:.92rem}
+.opts{display:grid;gap:8px}
+.opts.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.opts.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:480px){.opts.three{grid-template-columns:minmax(0,1fr)}}
+.opt{position:relative;min-width:0}
+.opt input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.box{display:flex;flex-direction:column;gap:2px;height:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 12px;transition:border-color .15s,background-color .15s}
+.box .t{font-weight:600}
+.box .h{font-size:.76rem;color:var(--muted);line-height:1.4}
+.opt:hover .box{border-color:var(--accent)}
+.opt input:checked + .box{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.opt input:focus-visible + .box{outline:2px solid var(--focus);outline-offset:2px}
+.reset{border:1px solid var(--line);background:transparent;border-radius:8px;padding:6px 14px;cursor:pointer;color:var(--muted);font-size:.86rem}
+.reset:hover{border-color:var(--accent);color:var(--accent)}
+
+/* decision */
+.decision{display:flex;flex-wrap:wrap;align-items:center;gap:14px;border:1.5px solid var(--line);border-radius:12px;padding:16px;background:var(--surface-2)}
+.decision .icon{flex:none;width:44px;height:44px}
+.decision .icon svg{width:100%;height:100%;display:block}
+.d-main{display:flex;flex-direction:column;gap:2px;flex:1 1 200px;min-width:0}
+.d-name{font-size:1.9rem;font-weight:700;line-height:1.2}
+.d-desc{font-size:.9rem;color:var(--fg)}
+.decision[data-state="idle"] .d-desc{color:var(--muted)}
+.decision[data-state="idle"] .d-name{font-size:1.2rem;color:var(--muted)}
+.decision[data-state="accept"]{background:var(--accept-bg);border-color:var(--accept)}
+.decision[data-state="accept"] .d-name,.decision[data-state="accept"] .icon{color:var(--accept)}
+.decision[data-state="wait"]{background:var(--wait-bg);border-color:var(--wait)}
+.decision[data-state="wait"] .d-name,.decision[data-state="wait"] .icon{color:var(--wait)}
+.decision[data-state="reject"]{background:var(--reject-bg);border-color:var(--reject)}
+.decision[data-state="reject"] .d-name,.decision[data-state="reject"] .icon{color:var(--reject)}
+.ruletag{font-family:var(--mono);font-size:.8rem;border:1px solid currentColor;border-radius:999px;padding:2px 12px;white-space:nowrap}
+.decision[data-state="accept"] .ruletag{color:var(--accept)}
+.decision[data-state="wait"] .ruletag{color:var(--wait)}
+.decision[data-state="reject"] .ruletag{color:var(--reject)}
+
+.why{margin-top:14px;display:inline-flex;align-items:center;gap:8px;border:0;border-radius:10px;background:var(--accent);color:var(--on-accent);padding:10px 18px;font-weight:600;cursor:pointer}
+.why:hover{filter:brightness(1.08)}
+.why:disabled{background:var(--surface-2);color:var(--muted);cursor:not-allowed;filter:none}
+.why svg{width:16px;height:16px;transition:transform .15s}
+.why[aria-expanded="true"] svg{transform:rotate(180deg)}
+
+/* XAI */
+.xai{margin-top:14px;border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:16px}
+.xai h3{margin:0 0 6px;font-size:.8rem;font-weight:600;color:var(--muted)}
+[lang="en"] .xai h3{letter-spacing:.05em;text-transform:uppercase;font-size:.72rem}
+.xai p{margin:0}
+.conds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:480px){.conds{grid-template-columns:minmax(0,1fr)}}
+.chips{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.chip{display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:space-between;border-radius:8px;padding:6px 10px;font-size:.88rem;background:var(--accent-soft);min-width:0}
+.chip em{font-style:normal;font-weight:600}
+.chip.off{background:var(--surface-2);color:var(--muted)}
+.chip.off em{font-weight:500}
+.chip small{font-size:.74rem;color:var(--muted)}
+.logic{font-size:.86rem;line-height:1.8;background:var(--surface-2);border-radius:8px;padding:10px 12px;overflow-wrap:anywhere}
+[lang="en"] .logic{font-family:var(--mono);font-size:.78rem}
+.logic .kw{color:var(--accent);font-weight:700}
+.whatif{display:flex;flex-wrap:wrap;gap:8px}
+.wf{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:5px 10px;font-size:.82rem;cursor:pointer;text-align:start}
+.wf:hover{border-color:var(--accent)}
+.wf b{font-weight:700}
+.wf .accept{color:var(--accept)}.wf .wait{color:var(--wait)}.wf .reject{color:var(--reject)}
+
+/* tabs */
+.model-head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:14px}
+.model-head h2{margin:0}
+.tabs{display:inline-flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px}
+.tab{border:0;background:transparent;border-radius:8px;padding:6px 16px;cursor:pointer;font-weight:600;color:var(--muted)}
+.tab[aria-selected="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.scroll{overflow-x:auto}
+.tree{display:block;width:100%;min-width:780px;height:auto}
+.tree text{fill:var(--fg);font-family:var(--font);font-size:13px}
+.tree .edge{stroke:var(--muted);stroke-width:1.3}
+.tree .edge.on{stroke:var(--accent);stroke-width:3}
+.tree .elabel{font-size:11.5px;fill:var(--fg);paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.tree .elabel.on{fill:var(--accent);font-weight:700}
+.tree .node rect{fill:var(--surface);stroke:var(--tree-label);stroke-width:1.6}
+.tree .node text{fill:var(--tree-label);font-weight:700;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.tree .node.on rect{fill:var(--accent);stroke:var(--accent)}
+.tree .leaf{color:var(--accept)}
+.tree .leaf.wait{color:var(--wait)}
+.tree .leaf.reject{color:var(--reject)}
+.tree .leaf text{fill:currentColor;font-weight:700}
+.tree .leaf .uline{stroke:currentColor;stroke-width:1.8}
+.tree .leaf.dim{opacity:.4}
+.tree .leaf.on .uline{stroke-width:4}
+.legend{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.8rem;color:var(--muted)}
+.legend li{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:2px;border:1.6px solid var(--tree-label);background:var(--surface)}
+.sw.ln{width:26px;height:0;border:0;border-top:2px solid var(--muted);border-radius:0;background:none}
+.sw.ln.on{border-top:4px solid var(--accent)}
+.caption{margin:10px 0 0;text-align:center;font-size:.86rem;color:var(--muted)}
+
+table.dt{border-collapse:collapse;width:100%;min-width:620px;font-size:.9rem}
+.dt th,.dt td{border:1px solid var(--line);padding:8px 10px;text-align:center}
+.dt th{background:var(--surface-2);font-weight:600}
+.dt td.num{font-variant-numeric:tabular-nums;font-weight:600}
+.dt .any{color:var(--muted)}
+.dt tr.on td{background:var(--accent-soft);font-weight:600}
+.pill{display:inline-block;border-radius:999px;padding:1px 12px;font-weight:600;font-size:.84rem}
+.pill.accept{background:var(--accept-bg);color:var(--accept)}
+.pill.wait{background:var(--wait-bg);color:var(--wait)}
+.pill.reject{background:var(--reject-bg);color:var(--reject)}
+.dt small{display:block;font-size:.72rem;color:var(--muted);font-weight:400}
+.verify{margin:14px 0 0;font-size:.82rem;color:var(--muted)}
+.verify.bad{color:var(--reject)}
+footer{margin-top:20px;font-size:.8rem;color:var(--muted);max-width:80ch}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div id="app" lang="ar" dir="rtl">
+<div class="wrap">
+  <header class="top">
+    <div class="head-text">
+      <p class="eyebrow" id="eyebrow"></p>
+      <h1 id="title"></h1>
+      <p class="lede" id="lede"></p>
+    </div>
+    <button type="button" class="lang" id="langBtn"></button>
+  </header>
+
+  <main>
+    <div class="grid">
+      <section class="card" aria-labelledby="inTitle">
+        <h2 id="inTitle"></h2>
+        <div class="examples">
+          <span class="ex-label" id="exLabel"></span>
+          <div class="ex-list" id="exList"></div>
+        </div>
+        <form id="form" onsubmit="return false">
+          <div id="fields"></div>
+          <button type="button" class="reset" id="resetBtn"></button>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="outTitle">
+        <h2 id="outTitle"></h2>
+        <div id="decision" aria-live="polite"></div>
+        <button type="button" class="why" id="whyBtn" aria-expanded="false" aria-controls="xai"></button>
+        <div class="xai" id="xai" hidden></div>
+      </section>
+    </div>
+
+    <section class="card model" aria-labelledby="modelTitle">
+      <div class="model-head">
+        <h2 id="modelTitle"></h2>
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab" role="tab" id="tab-tree" aria-controls="panel-tree" aria-selected="true"></button>
+          <button type="button" class="tab" role="tab" id="tab-table" aria-controls="panel-table" aria-selected="false"></button>
+        </div>
+      </div>
+      <div id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
+        <div class="scroll" id="treeWrap"></div>
+        <ul class="legend" id="legend"></ul>
+        <p class="caption" id="treeCap"></p>
+      </div>
+      <div id="panel-table" role="tabpanel" aria-labelledby="tab-table" hidden>
+        <div class="scroll" id="tableWrap"></div>
+      </div>
+      <p class="verify" id="verify"></p>
+    </section>
+  </main>
+  <footer id="foot"></footer>
+</div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ---------- logic model (Table 4 and Figure 1 of the report) ---------- */
+var ORDER = ["avail","season","cust","pay"];           // input order
+var VALUES = {avail:["open","near","full"], season:["normal","peak"], cust:["vip","non"], pay:["paid","unpaid"]};
+
+var RULES = [
+  {n:1, c:{avail:"open",cust:"vip"}, d:"accept"},
+  {n:2, c:{avail:"open",cust:"non",pay:"paid"}, d:"accept"},
+  {n:3, c:{avail:"open",cust:"non",pay:"unpaid"}, d:"wait"},
+  {n:4, c:{avail:"near",cust:"vip"}, d:"accept"},
+  {n:5, c:{avail:"near",cust:"non",pay:"paid"}, d:"accept"},
+  {n:6, c:{avail:"near",cust:"non",pay:"unpaid",season:"peak"}, d:"reject"},
+  {n:7, c:{avail:"near",cust:"non",pay:"unpaid",season:"normal"}, d:"wait"},
+  {n:8, c:{avail:"full",cust:"vip"}, d:"wait", priority:true},
+  {n:9, c:{avail:"full",cust:"non"}, d:"reject"}
+];
+function ruleByN(n){ return RULES.filter(function(r){return r.n===n;})[0]; }
+function matches(r, s){ return Object.keys(r.c).every(function(k){ return s[k]===r.c[k]; }); }
+function complete(s){ return ORDER.every(function(k){ return !!s[k]; }); }
+function decide(s){
+  if(!complete(s)) return null;
+  var m = RULES.filter(function(r){ return matches(r,s); });
+  return m.length===1 ? m[0] : null;
+}
+
+var TREE = {q:"avail", kids:{
+  open:{q:"cust", kids:{vip:{leaf:1}, non:{q:"pay", kids:{paid:{leaf:2}, unpaid:{leaf:3}}}}},
+  near:{q:"cust", kids:{vip:{leaf:4}, non:{q:"pay", kids:{paid:{leaf:5}, unpaid:{q:"season", kids:{peak:{leaf:6}, normal:{leaf:7}}}}}}},
+  full:{q:"cust", kids:{vip:{leaf:8}, non:{leaf:9}}}
+}};
+var leafCount = 0;
+function build(node, parent, key, depth){
+  node.parent = parent; node.key = key;
+  node.depth = depth;
+  if(node.leaf){ node.row = leafCount++; return; }
+  var ks = Object.keys(node.kids);
+  ks.forEach(function(k){ build(node.kids[k], node, k, depth+1); });
+  var rows = ks.map(function(k){ return node.kids[k].row; });
+  node.row = (Math.min.apply(null,rows)+Math.max.apply(null,rows))/2;
+}
+build(TREE, null, null, 0);
+function walkFull(s){
+  var node = TREE;
+  while(!node.leaf){ node = node.kids[s[node.q]]; }
+  return node.leaf;
+}
+function verifyAll(){
+  var total = 0, ok = true;
+  VALUES.avail.forEach(function(a){ VALUES.season.forEach(function(se){ VALUES.cust.forEach(function(c){ VALUES.pay.forEach(function(p){
+    var s = {avail:a, season:se, cust:c, pay:p};
+    total++;
+    var m = RULES.filter(function(r){ return matches(r,s); });
+    if(m.length!==1 || walkFull(s)!==m[0].n) ok = false;
+  });});});});
+  return {ok:ok, total:total};
+}
+
+/* ---------- text ---------- */
+var T = {
+ ar:{
+  dir:"rtl", other:"English",
+  eyebrow:"دراسة حالة · مقرر تحليل وتصميم نظم الأعمال 1",
+  title:"نظام دعم القرار لاعتماد طلبات حجز الفنادق",
+  lede:"اختر الشروط الأربعة للطلب وسيصدر النظام القرار فورًا: قبول أو قائمة انتظار أو رفض. ثم اضغط «لماذا هذا القرار؟» لترى القاعدة التي طُبّقت.",
+  inTitle:"بيانات طلب الحجز", exLabel:"جرّب مثالًا جاهزًا", example:"مثال", reset:"مسح الاختيارات",
+  conds:{avail:"توفر الغرف", season:"موسم الطلب", cust:"فئة العميل", pay:"حالة الدفع"},
+  v:{
+   avail:{open:{t:"متوفر",h:"عدد كبير من الغرف شاغرة"}, near:{t:"شبه ممتلئ",h:"أغلب الغرف محجوزة"}, full:{t:"ممتلئ",h:"لا توجد غرف شاغرة"}},
+   season:{normal:{t:"عادي"}, peak:{t:"ذروة"}},
+   cust:{vip:{t:"VIP"}, non:{t:"غير VIP"}},
+   pay:{paid:{t:"مدفوع أو عربون"}, unpaid:{t:"غير مدفوع"}}
+  },
+  outTitle:"قرار النظام",
+  idle:"اختر الشروط الأربعة", progress:function(n){ return "تم اختيار "+n+" من 4"; },
+  dec:{
+   accept:{name:"قبول", desc:"يُقبل الطلب ويُثبَّت الحجز."},
+   wait:{name:"قائمة انتظار", desc:"يُسجَّل الطلب دون تثبيته، ويُقبل عند توفر غرفة بسبب إلغاء أحد العملاء."},
+   reject:{name:"رفض", desc:"يُنهى الطلب، ويحتاج العميل إلى البحث عن فندق بديل."}
+  },
+  rule:"القاعدة", priority:"أولوية أولى",
+  why:"لماذا هذا القرار؟", hideWhy:"إخفاء الشرح",
+  xRule:"القاعدة المطبقة", xUsed:"الشروط التي أثّرت في القرار", xIgnored:"الشروط التي لم تؤثر", ignoredTag:"لا يؤثر",
+  xExplain:"الشرح", xLogic:"القاعدة المنطقية", xWhatIf:"ماذا لو تغيّر شرط واحد؟",
+  kwIf:"إذا", kwAnd:"و", kwThen:"فإن القرار =", of:"من",
+  modelTitle:"النموذج المنطقي", tabTree:"شجرة القرار", tabTable:"جدول القرار",
+  treeAria:"شجرة القرار لطلبات حجز الفنادق",
+  tHead:{num:"#", dec:"القرار"}, any:"لا يؤثر",
+  lgQ:"شرط (عقدة قرار)", lgLeaf:"القرار النهائي (رقم القاعدة)", lgOn:"المسار الحالي", treeCap:"الشكل (1): شجرة القرار لطلبات حجز الفنادق",
+  leafLabel:function(name,n){ return name+" (قاعدة "+n+")"; },
+  verifyOk:function(n){ return "تحقق آلي: كل حالة من الحالات الـ"+n+" (3×2×2×2) تطابق قاعدة واحدة فقط، والشجرة والجدول يعطيان القرار نفسه في جميع الحالات."; },
+  verifyBad:"فشل التحقق الآلي: توجد حالة لا تطابق قاعدة واحدة أو تختلف فيها الشجرة عن الجدول.",
+  foot:"نموذج تعليمي مبني على الجدول (4) في تقرير الدراسة. لم تُختبر القواعد ببيانات فندق حقيقي، ويبقى القرار النهائي للموظف.",
+  expl:{
+   1:"الغرف متوفرة والعميل من فئة VIP، فيُقبل الطلب مباشرة دون النظر إلى الدفع أو الموسم.",
+   2:"الغرف متوفرة والدفع مضمون (مدفوع أو عربون)، فيُقبل الطلب حتى لو لم يكن العميل VIP.",
+   3:"الغرف متوفرة، لكن العميل غير VIP والدفع غير مضمون، فيُسجَّل الطلب في قائمة الانتظار دون تثبيته.",
+   4:"الغرف شبه ممتلئة، لكن العميل VIP، فيُقبل الطلب دون النظر إلى الدفع أو الموسم.",
+   5:"الغرف شبه ممتلئة، لكن الدفع مضمون (مدفوع أو عربون)، فيُقبل الطلب رغم أن العميل غير VIP.",
+   6:"أغلب الغرف محجوزة في موسم الذروة، والعميل غير VIP والدفع غير مكتمل، فيُرفض الطلب.",
+   7:"الغرف شبه ممتلئة والعميل غير VIP والدفع غير مكتمل، لكن الموسم عادي، فيُسجَّل الطلب في قائمة الانتظار بدل رفضه.",
+   8:"لا توجد غرف شاغرة، لكن العميل VIP، فيُسجَّل الطلب في قائمة الانتظار وتكون له الأولوية الأولى عند إلغاء أحد العملاء.",
+   9:"لا توجد غرف شاغرة والعميل غير VIP، فيُرفض الطلب."
+  },
+  wfText:function(cond,val,dec){ return "لو كان "+cond+" «"+val+"» ← "+dec; }
+ },
+ en:{
+  dir:"ltr", other:"العربية",
+  eyebrow:"Case study · Business Systems Analysis and Design 1",
+  title:"Hotel Booking Approval Decision Support System",
+  lede:"Pick the four conditions of a booking request and the system returns a decision instantly: accept, waitlist or reject. Then press “Why this decision?” to see the rule that was applied.",
+  inTitle:"Booking request", exLabel:"Try a ready example", example:"Example", reset:"Clear selections",
+  conds:{avail:"Room availability", season:"Demand season", cust:"Customer class", pay:"Payment status"},
+  v:{
+   avail:{open:{t:"Available",h:"Many rooms are vacant"}, near:{t:"Nearly full",h:"Most rooms are booked"}, full:{t:"Full",h:"No vacant rooms"}},
+   season:{normal:{t:"Normal"}, peak:{t:"Peak"}},
+   cust:{vip:{t:"VIP"}, non:{t:"Non-VIP"}},
+   pay:{paid:{t:"Paid or deposit"}, unpaid:{t:"Unpaid"}}
+  },
+  outTitle:"System decision",
+  idle:"Choose all four conditions", progress:function(n){ return n+" of 4 selected"; },
+  dec:{
+   accept:{name:"Accept", desc:"The request is accepted and the booking is confirmed."},
+   wait:{name:"Waitlist", desc:"The request is recorded without confirming it, and accepted if a room frees up after a cancellation."},
+   reject:{name:"Reject", desc:"The request is closed and the guest has to look for another hotel."}
+  },
+  rule:"Rule", priority:"first priority",
+  why:"Why this decision?", hideWhy:"Hide explanation",
+  xRule:"Rule applied", xUsed:"Conditions that affected the decision", xIgnored:"Conditions that did not matter", ignoredTag:"no effect",
+  xExplain:"Explanation", xLogic:"Logical rule", xWhatIf:"What if one condition changed?",
+  kwIf:"IF", kwAnd:"AND", kwThen:"THEN decision =", of:"of",
+  modelTitle:"Logic model", tabTree:"Decision tree", tabTable:"Decision table",
+  treeAria:"Decision tree for hotel booking requests",
+  tHead:{num:"#", dec:"Decision"}, any:"no effect",
+  lgQ:"Condition (decision node)", lgLeaf:"Final decision (rule number)", lgOn:"Current path", treeCap:"Figure 1: Decision tree for hotel booking requests",
+  leafLabel:function(name,n){ return name+" (Rule "+n+")"; },
+  verifyOk:function(n){ return "Automatic check: each of the "+n+" possible cases (3×2×2×2) matches exactly one rule, and the tree and the table give the same decision in every case."; },
+  verifyBad:"Automatic check failed: a case matches more or fewer than one rule, or the tree and the table disagree.",
+  foot:"Teaching model based on Table 4 of the case study report. The rules have not been tested with real hotel data, and the final decision stays with the staff member.",
+  expl:{
+   1:"Rooms are available and the guest is VIP, so the request is accepted without checking payment or season.",
+   2:"Rooms are available and payment is secured (paid or deposit), so the request is accepted even though the guest is not VIP.",
+   3:"Rooms are available, but the guest is not VIP and payment is not secured, so the request goes on the waitlist without being confirmed.",
+   4:"The hotel is nearly full, but the guest is VIP, so the request is accepted regardless of payment or season.",
+   5:"The hotel is nearly full, but payment is secured (paid or deposit), so the request is accepted even though the guest is not VIP.",
+   6:"Most rooms are booked in peak season, and the guest is not VIP and has not paid, so the request is rejected.",
+   7:"The hotel is nearly full and the guest is not VIP and has not paid, but it is normal season, so the request is waitlisted instead of rejected.",
+   8:"No rooms are vacant, but the guest is VIP, so the request is waitlisted with first priority when another guest cancels.",
+   9:"No rooms are vacant and the guest is not VIP, so the request is rejected."
+  },
+  wfText:function(cond,val,dec){ return "If "+cond+" were “"+val+"” → "+dec; }
+ }
+};
+
+var ICON = {
+ accept:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="22" cy="22" r="19"/><path d="M13 23l6 6 12-13"/></svg>',
+ wait:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="22" cy="22" r="19"/><path d="M22 11v12l8 5"/></svg>',
+ reject:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="22" cy="22" r="19"/><path d="M15 15l14 14M29 15L15 29"/></svg>'
+};
+var CHEV = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg>';
+
+/* ---------- state ---------- */
+var lang = "ar";
+var sel = {avail:"near", season:"peak", cust:"non", pay:"unpaid"};   // starts on example 2 of the report
+var xaiOpen = false, tab = "tree";
+var EX = [
+  {avail:"full", season:"normal", cust:"vip", pay:"unpaid"},
+  {avail:"near", season:"peak", cust:"non", pay:"unpaid"},
+  {avail:"open", season:"normal", cust:"non", pay:"paid"}
+];
+var SHOW = ["avail","cust","pay","season"];      // order used in the report's tables and tree
+
+function $(id){ return document.getElementById(id); }
+function t(){ return T[lang]; }
+function vl(c,v){ return t().v[c][v].t; }
+function count(){ return ORDER.filter(function(k){ return !!sel[k]; }).length; }
+function sameSel(a,b){ return ORDER.every(function(k){ return a[k]===b[k]; }); }
+
+/* ---------- render: static text and inputs ---------- */
+function renderStatic(){
+  var L = t(), app = $("app");
+  app.lang = lang; app.dir = L.dir;
+  $("eyebrow").textContent = L.eyebrow;
+  $("title").textContent = L.title;
+  $("lede").textContent = L.lede;
+  $("langBtn").textContent = L.other;
+  $("langBtn").lang = lang==="ar" ? "en" : "ar";
+  $("inTitle").textContent = L.inTitle;
+  $("exLabel").textContent = L.exLabel;
+  $("resetBtn").textContent = L.reset;
+  $("outTitle").textContent = L.outTitle;
+  $("modelTitle").textContent = L.modelTitle;
+  $("tab-tree").textContent = L.tabTree;
+  $("tab-table").textContent = L.tabTable;
+  $("foot").textContent = L.foot;
+  $("treeCap").textContent = L.treeCap;
+  var v = verifyAll();
+  $("verify").textContent = v.ok ? L.verifyOk(v.total) : L.verifyBad;
+  $("verify").className = "verify" + (v.ok ? "" : " bad");
+  $("legend").innerHTML =
+    '<li><span class="sw q"></span>'+L.lgQ+'</li>'+
+    '<li><span class="sw ln"></span>'+L.lgLeaf+'</li>'+
+    '<li><span class="sw ln on"></span>'+L.lgOn+'</li>';
+  $("fields").innerHTML = ORDER.map(function(c){
+    var vals = VALUES[c], cls = vals.length===3 ? "three" : "two";
+    return '<fieldset class="field"><legend>'+L.conds[c]+'</legend><div class="opts '+cls+'">'+
+      vals.map(function(v){
+        var o = L.v[c][v];
+        return '<div class="opt"><input type="radio" name="'+c+'" id="'+c+'-'+v+'" value="'+v+'"'+(sel[c]===v?' checked':'')+'>'+
+          '<label class="box" for="'+c+'-'+v+'"><span class="t">'+o.t+'</span>'+(o.h?'<span class="h">'+o.h+'</span>':'')+'</label></div>';
+      }).join('')+'</div></fieldset>';
+  }).join('');
+}
+function syncInputs(){
+  ORDER.forEach(function(c){
+    VALUES[c].forEach(function(v){ $(c+"-"+v).checked = (sel[c]===v); });
+  });
+}
+
+/* ---------- render: examples ---------- */
+function renderExamples(){
+  var L = t();
+  $("exList").innerHTML = EX.map(function(e,i){
+    var txt = SHOW.map(function(c){ return vl(c,e[c]); }).join(lang==="ar" ? "، " : ", ");
+    return '<button type="button" class="ex" data-i="'+i+'" aria-pressed="'+sameSel(sel,e)+'"><b>'+L.example+' '+(i+1)+'</b><span>'+txt+'</span></button>';
+  }).join('');
+}
+
+/* ---------- render: decision and XAI ---------- */
+function renderDecision(rule){
+  var L = t(), el = $("decision");
+  if(!rule){
+    el.innerHTML = '<div class="decision" data-state="idle"><div class="d-main"><span class="d-name">'+L.idle+'</span><span class="d-desc">'+L.progress(count())+'</span></div></div>';
+    return;
+  }
+  var d = L.dec[rule.d];
+  el.innerHTML = '<div class="decision" data-state="'+rule.d+'"><div class="icon">'+ICON[rule.d]+'</div>'+
+    '<div class="d-main"><span class="d-name">'+d.name+'</span><span class="d-desc">'+d.desc+'</span></div>'+
+    '<span class="ruletag">'+L.rule+' '+rule.n+'</span></div>';
+}
+
+function logicText(rule){
+  var L = t();
+  var parts = SHOW.filter(function(c){ return c in rule.c; }).map(function(c){
+    return L.conds[c]+' = <b>'+vl(c,rule.c[c])+'</b>';
+  });
+  return '<span class="kw">'+L.kwIf+'</span> '+parts.join(' <span class="kw">'+L.kwAnd+'</span> ')+
+    ' <span class="kw">'+L.kwThen+'</span> <b>'+L.dec[rule.d].name+'</b>';
+}
+
+function renderXai(rule){
+  var L = t(), btn = $("whyBtn"), box = $("xai");
+  btn.disabled = !rule;
+  btn.setAttribute("aria-expanded", rule && xaiOpen ? "true" : "false");
+  btn.innerHTML = '<span>'+(rule && xaiOpen ? L.hideWhy : L.why)+'</span>'+CHEV;
+  if(!rule || !xaiOpen){ box.hidden = true; box.innerHTML = ""; return; }
+  var used = ORDER.filter(function(c){ return c in rule.c; });
+  var ignored = ORDER.filter(function(c){ return !(c in rule.c); });
+  var usedHtml = used.map(function(c){
+    return '<li class="chip"><span>'+L.conds[c]+'</span><em>'+vl(c,sel[c])+'</em></li>';
+  }).join('');
+  var ignHtml = ignored.length ? ignored.map(function(c){
+    return '<li class="chip off"><span>'+L.conds[c]+'</span><span><em>'+vl(c,sel[c])+'</em> <small>· '+L.ignoredTag+'</small></span></li>';
+  }).join('') : '';
+  var alts = [];
+  ORDER.forEach(function(c){ VALUES[c].forEach(function(v){
+    if(v===sel[c]) return;
+    var s2 = {avail:sel.avail, season:sel.season, cust:sel.cust, pay:sel.pay}; s2[c] = v;
+    var r2 = decide(s2);
+    if(r2 && r2.d!==rule.d) alts.push({c:c, v:v, d:r2.d});
+  });});
+  var altHtml = alts.map(function(a){
+    return '<button type="button" class="wf" data-c="'+a.c+'" data-v="'+a.v+'">'+
+      L.wfText(L.conds[a.c], vl(a.c,a.v), '<b class="'+a.d+'">'+L.dec[a.d].name+'</b>')+'</button>';
+  }).join('');
+  box.innerHTML =
+    '<div><h3>'+L.xRule+'</h3><p><b>'+L.rule+' '+rule.n+'</b> '+L.of+' '+RULES.length+(rule.priority?' · '+L.priority:'')+'</p></div>'+
+    '<div class="conds"><div><h3>'+L.xUsed+'</h3><ul class="chips">'+usedHtml+'</ul></div>'+
+    (ignHtml ? '<div><h3>'+L.xIgnored+'</h3><ul class="chips">'+ignHtml+'</ul></div>' : '')+'</div>'+
+    '<div><h3>'+L.xExplain+'</h3><p>'+L.expl[rule.n]+'</p></div>'+
+    '<div><h3>'+L.xLogic+'</h3><p class="logic">'+logicText(rule)+'</p></div>'+
+    (alts.length ? '<div><h3>'+L.xWhatIf+'</h3><div class="whatif">'+altHtml+'</div></div>' : '');
+  box.hidden = false;
+}
+
+/* ---------- render: tree ---------- */
+var X0=46, COL=170, LEN=150, ROW=46, TOP=44, SQ=16;
+var TW = X0 + 4*COL + LEN + 24, TH = TOP + (leafCount-1)*ROW + 34;
+function allNodes(n, out){ out.push(n); if(!n.leaf) Object.keys(n.kids).forEach(function(k){ allNodes(n.kids[k], out); }); return out; }
+var NODES = allNodes(TREE, []);
+
+/* Drawn like Figure 1 of the report: root on the left, square condition nodes, decisions as coloured text on a line. */
+function renderTree(rule){
+  var L = t();
+  var onNodes = [], onEdges = [], node = TREE, full = !!rule;
+  while(node){
+    onNodes.push(node);
+    if(node.leaf) break;
+    var v = sel[node.q]; if(!v) break;
+    var child = node.kids[v];
+    if(child.leaf && !full) break;
+    onEdges.push(child); node = child;
+  }
+  function px(n){ return X0 + n.depth*COL; }
+  function py(n){ return TOP + n.row*ROW; }
+  var edges = "", labels = "", boxes = "";
+  NODES.forEach(function(n){
+    if(!n.parent) return;
+    var p = n.parent, on = onEdges.indexOf(n)>-1;
+    var x1 = px(p), y1 = py(p), x2 = px(n), y2 = py(n);
+    edges += '<line class="edge'+(on?' on':'')+'" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>';
+    labels += '<text class="elabel'+(on?' on':'')+'" x="'+((x1+x2)/2)+'" y="'+((y1+y2)/2-6)+'" text-anchor="middle">'+vl(p.q,n.key)+'</text>';
+  });
+  NODES.forEach(function(n){
+    var x = px(n), y = py(n), on = onNodes.indexOf(n)>-1;
+    if(n.leaf){
+      var r = ruleByN(n.leaf), isOn = rule && rule.n===n.leaf;
+      boxes += '<g class="leaf '+r.d+(isOn?' on':'')+(rule && !isOn?' dim':'')+'">'+
+        '<line class="uline" x1="'+x+'" y1="'+y+'" x2="'+(x+LEN)+'" y2="'+y+'"/>'+
+        '<text x="'+(x+LEN/2)+'" y="'+(y-7)+'" text-anchor="middle">'+L.leafLabel(L.dec[r.d].name, n.leaf)+'</text></g>';
+    } else {
+      boxes += '<g class="node'+(on?' on':'')+'"><rect x="'+(x-SQ/2)+'" y="'+(y-SQ/2)+'" width="'+SQ+'" height="'+SQ+'" rx="2"/>'+
+        '<text x="'+x+'" y="'+(y-SQ/2-7)+'" text-anchor="middle">'+L.conds[n.q]+(lang==="ar"?"؟":"?")+'</text></g>';
+    }
+  });
+  $("treeWrap").innerHTML = '<svg class="tree" viewBox="0 0 '+TW+' '+TH+'" role="img" aria-label="'+L.treeAria+'">'+edges+labels+boxes+'</svg>';
+}
+
+/* ---------- render: table ---------- */
+function renderTable(rule){
+  var L = t();
+  var head = '<tr><th>'+L.tHead.num+'</th>'+SHOW.map(function(c){ return '<th>'+L.conds[c]+'</th>'; }).join('')+'<th>'+L.tHead.dec+'</th></tr>';
+  var rows = RULES.map(function(r){
+    var cells = SHOW.map(function(c){
+      return '<td>'+(c in r.c ? vl(c,r.c[c]) : '<span class="any">'+L.any+'</span>')+'</td>';
+    }).join('');
+    var d = '<span class="pill '+r.d+'">'+L.dec[r.d].name+'</span>'+(r.priority?'<small>'+L.priority+'</small>':'');
+    return '<tr'+(rule && rule.n===r.n?' class="on"':'')+'><td class="num">'+r.n+'</td>'+cells+'<td>'+d+'</td></tr>';
+  }).join('');
+  $("tableWrap").innerHTML = '<table class="dt"><thead>'+head+'</thead><tbody>'+rows+'</tbody></table>';
+}
+
+/* ---------- update ---------- */
+function update(){
+  var rule = decide(sel);
+  renderDecision(rule);
+  renderXai(rule);
+  renderTree(rule);
+  renderTable(rule);
+  renderExamples();
+}
+function setTab(name){
+  tab = name;
+  ["tree","table"].forEach(function(k){
+    $("tab-"+k).setAttribute("aria-selected", String(k===name));
+    $("panel-"+k).hidden = (k!==name);
+  });
+}
+
+/* ---------- events ---------- */
+$("fields").addEventListener("change", function(e){
+  if(e.target && e.target.name){ sel[e.target.name] = e.target.value; update(); }
+});
+$("exList").addEventListener("click", function(e){
+  var b = e.target.closest(".ex"); if(!b) return;
+  var ex = EX[+b.getAttribute("data-i")];
+  ORDER.forEach(function(k){ sel[k] = ex[k]; });
+  syncInputs(); update();
+});
+$("resetBtn").addEventListener("click", function(){
+  ORDER.forEach(function(k){ sel[k] = null; });
+  syncInputs(); update();
+});
+$("whyBtn").addEventListener("click", function(){
+  xaiOpen = !xaiOpen; renderXai(decide(sel));
+});
+$("xai").addEventListener("click", function(e){
+  var b = e.target.closest(".wf"); if(!b) return;
+  sel[b.getAttribute("data-c")] = b.getAttribute("data-v");
+  syncInputs(); update();
+});
+$("tab-tree").addEventListener("click", function(){ setTab("tree"); });
+$("tab-table").addEventListener("click", function(){ setTab("table"); });
+$("langBtn").addEventListener("click", function(){
+  lang = lang==="ar" ? "en" : "ar";
+  renderStatic(); update();
+});
+
+renderStatic();
+update();
+setTab("tree");
+})();
+</script>
